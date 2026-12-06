@@ -21,6 +21,7 @@ Adapted from: https://github.com/huggingface/transformers/blob/v4.7.0/examples/p
 """
 # You can also adapt this script on your own causal language modeling task. Pointers for this are left as comments.
 
+import inspect
 import logging
 import math
 import os
@@ -344,8 +345,9 @@ def main(
     config_kwargs = {
         "cache_dir": model_args.cache_dir,
         "revision": model_args.model_revision,
-        "use_auth_token": True if model_args.use_auth_token else None,
     }
+    if model_args.use_auth_token:
+        config_kwargs["use_auth_token"] = True
     if model_args.config_name:
         config = AutoConfig.from_pretrained(model_args.config_name, **config_kwargs)
     elif model_args.model_name_or_path:
@@ -363,8 +365,9 @@ def main(
         "cache_dir": model_args.cache_dir,
         "use_fast": model_args.use_fast_tokenizer,
         "revision": model_args.model_revision,
-        "use_auth_token": True if model_args.use_auth_token else None,
     }
+    if model_args.use_auth_token:
+        tokenizer_kwargs["use_auth_token"] = True
     if data_args.tokenizer_kwargs:
         tokenizer_kwargs.update(**data_args.tokenizer_kwargs)
     if model_args.tokenizer_name:
@@ -383,13 +386,17 @@ def main(
     print(tokenizer)
 
     if model_args.model_name_or_path:
+        model_kwargs = {
+            "from_tf": bool(".ckpt" in model_args.model_name_or_path),
+            "config": config,
+            "cache_dir": model_args.cache_dir,
+            "revision": model_args.model_revision,
+        }
+        if model_args.use_auth_token:
+            model_kwargs["use_auth_token"] = True
         model = AutoModelForCausalLM.from_pretrained(
             model_args.model_name_or_path,
-            from_tf=bool(".ckpt" in model_args.model_name_or_path),
-            config=config,
-            cache_dir=model_args.cache_dir,
-            revision=model_args.model_revision,
-            use_auth_token=True if model_args.use_auth_token else None,
+            **model_kwargs,
         )
     else:
         model = AutoModelForCausalLM.from_config(config)
@@ -510,14 +517,20 @@ def main(
             eval_dataset = eval_dataset.select(range(data_args.max_eval_samples))
 
     # Initialize our Trainer
+    trainer_params = inspect.signature(Trainer.__init__).parameters
+    tok_arg = (
+        {"processing_class": tokenizer}
+        if "processing_class" in trainer_params
+        else {"tokenizer": tokenizer}
+    )
     trainer = Trainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset if training_args.do_train else None,
         eval_dataset=eval_dataset if training_args.do_eval else None,
-        tokenizer=tokenizer,
         # Data collator will default to DataCollatorWithPadding, so we change it.
         data_collator=default_data_collator,
+        **tok_arg,
     )
 
     # Training

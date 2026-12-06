@@ -1,0 +1,10 @@
+{
+  "path_pred": "outputs/wrapper/wiki/unseen_5_seed_1/extractor_final/pred_out_zerorc_wiki.jsonl",
+  "path_gold": "outputs/data/splits/zero_rte/wiki/unseen_5_seed_1/test.jsonl",
+  "precision": 0.8393601274161762,
+  "recall": 0.8452315594235984,
+  "score": 0.8422856113517585,
+  "num_samples": 3756,
+  "dataset_name": "wiki",
+  "path_results": "outputs/wrapper/wiki/unseen_5_seed_1/extractor_final/results_zerorc_wiki.json"
+}

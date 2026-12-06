@@ -11,8 +11,19 @@ import numpy as np
 import pandas as pd
 from fire import Fire
 from pydantic import BaseModel
-from pydantic.main import Extra
 from tqdm import tqdm
+
+
+def model_to_json(model: BaseModel) -> str:
+    if hasattr(model, "model_dump_json"):
+        return model.model_dump_json()
+    return model.json()
+
+
+def model_copy_deep(model: BaseModel):
+    if hasattr(model, "model_copy"):
+        return model.model_copy(deep=True)
+    return model.copy(deep=True)
 
 Span = Tuple[int, int]
 BasicValue = Union[str, int, bool, float]
@@ -114,7 +125,7 @@ class DynamicModel(BaseModel):
 
 class StrictModel(BaseModel):
     class Config:
-        extra = Extra.forbid
+        extra = "forbid"
         frozen = True
         validate_assignment = True
 
@@ -205,7 +216,7 @@ class RelationSentence(BaseModel):
         return head, self.label, tail
 
     def as_line(self) -> str:
-        return self.json() + "\n"
+        return model_to_json(self) + "\n"
 
     def is_valid(self) -> bool:
         for x in [self.tokens, self.head, self.tail, self.label]:

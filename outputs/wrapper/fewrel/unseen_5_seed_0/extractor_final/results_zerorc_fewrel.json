@@ -1,0 +1,10 @@
+{
+  "path_pred": "outputs/wrapper/fewrel/unseen_5_seed_0/extractor_final/pred_out_zerorc_fewrel.jsonl",
+  "path_gold": "outputs/data/splits/zero_rte/fewrel/unseen_5_seed_0/test.jsonl",
+  "precision": 0.9478886804156946,
+  "recall": 0.9480000000000001,
+  "score": 0.9479443369397098,
+  "num_samples": 3500,
+  "dataset_name": "fewrel",
+  "path_results": "outputs/wrapper/fewrel/unseen_5_seed_0/extractor_final/results_zerorc_fewrel.json"
+}

@@ -1,3 +1,4 @@
+import inspect
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -59,31 +60,36 @@ class RelationModel(DynamicModel):
     def get_encoder(self):
         return select_encoder(self.encoder_name)
 
-    def get_train_args(self, do_eval: bool) -> TrainingArguments:
-        return TrainingArguments(
+    def get_train_args(self, do_eval: bool, cls=TrainingArguments):
+        sig_params = inspect.signature(cls.__init__).parameters
+        eval_strategy_key = (
+            "eval_strategy" if "eval_strategy" in sig_params else "evaluation_strategy"
+        )
+        kwargs = dict(
             seed=self.random_seed,
             do_train=True,
-            do_eval=do_eval or None,  # False still becomes True after parsing
+            do_eval=bool(do_eval),
             overwrite_output_dir=True,
             per_device_train_batch_size=self.batch_size,
             gradient_accumulation_steps=self.grad_accumulation,
             warmup_ratio=self.warmup_ratio,
             output_dir=self.model_dir,
             save_strategy=IntervalStrategy.EPOCH,
-            evaluation_strategy=IntervalStrategy.EPOCH
-            if do_eval
-            else IntervalStrategy.NO,
             learning_rate=self.get_lr(),
             num_train_epochs=self.get_epochs(),
-            load_best_model_at_end=True,
-            fp16=self.train_fp16,
+            load_best_model_at_end=bool(do_eval),
+            fp16=self.train_fp16 and torch.cuda.is_available(),
         )
+        kwargs[eval_strategy_key] = (
+            IntervalStrategy.EPOCH if do_eval else IntervalStrategy.NO
+        )
+        return cls(**kwargs)
 
 
 class RelationGenerator(RelationModel):
     model_name: str = "gpt2"
     block_size: int = 128
-    encoder_name: str = "gpt_new_generate"
+    encoder_name: str = "generate"
     pipe_name: str = "text-generation"
 
     def fit(self, path_train: str, path_dev: Optional[str] = None):
@@ -109,12 +115,22 @@ class RelationGenerator(RelationModel):
         sents, raw = [], []
         errors = set()
 
+        pipe_kwargs = dict(
+            do_sample=True,
+            top_k=50,
+            temperature=1.0,
+            num_return_sequences=self.batch_size,
+            max_length=self.block_size,
+            pad_token_id=pipe.tokenizer.eos_token_id,
+            clean_up_tokenization_spaces=False,
+        )
+        if hasattr(pipe.model, "generation_config"):
+            pipe_kwargs["max_new_tokens"] = None
+
         while len(sents) < num:
-            outputs = pipe(
-                [prompt],
-                num_return_sequences=self.batch_size,
-                max_length=self.block_size,
-            )
+            outputs = pipe(prompt, **pipe_kwargs)
+            if outputs and isinstance(outputs[0], list):
+                outputs = outputs[0]
             for o in outputs:
                 raw.append(o["generated_text"] + "\n")
                 x, y = encoder.parse_line(raw[-1])
@@ -173,11 +189,10 @@ class NewRelationGenerator(RelationModel):
             max_source_length=self.max_source_length,
             **kwargs,
         )
-        train_args = self.get_train_args(do_eval=path_dev is not None)
-        kwargs = {
-            k: v for k, v in train_args.to_dict().items() if not k.startswith("_")
-        }
-        train_args = run_summarization.Seq2SeqTrainingArguments(**kwargs)
+        train_args = self.get_train_args(
+            do_eval=path_dev is not None,
+            cls=run_summarization.Seq2SeqTrainingArguments,
+        )
         model_args = run_summarization.ModelArguments(
             model_name_or_path=self.model_name
         )
@@ -245,7 +260,7 @@ class NewRelationGenerator(RelationModel):
 
 
 class NewRelationExtractor(NewRelationGenerator):
-    encoder_name: str = "new_extract"
+    encoder_name: str = "extract"
 
     @staticmethod
     def gen_texts(texts: List[str], gen: TextGenerator, **kwargs):
@@ -287,11 +302,11 @@ class NewRelationExtractor(NewRelationGenerator):
 
 def select_model(name: str, **kwargs) -> RelationModel:
     mapping = dict(
-        generate=RelationGenerator(**kwargs),
-        new_generate=NewRelationGenerator(**kwargs),
-        new_extract=NewRelationExtractor(**kwargs),
+        generate=RelationGenerator,
+        new_generate=NewRelationGenerator,
+        new_extract=NewRelationExtractor,
     )
-    model = mapping[name]
+    model = mapping[name](**kwargs)
     print(dict(select_model=model))
     return model
 

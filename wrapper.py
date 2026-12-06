@@ -2,18 +2,20 @@ import json
 import random
 from collections import Counter
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
+import numpy as np
 import torch
 from fire import Fire
-from pydantic.main import BaseModel
+from pydantic import BaseModel
 from tqdm import tqdm
 
 from generation import LabelConstraint, TripletSearchDecoder
 from modeling import (NewRelationExtractor, RelationGenerator, RelationModel,
                       select_model)
-from utils import (RelationSentence, WikiDataset, delete_checkpoints,
-                   load_wiki_relation_map, mark_fewrel_entity)
+from utils import (RelationSentence, WikiDataset, compute_macro_PRF,
+                   delete_checkpoints, load_wiki_relation_map,
+                   mark_fewrel_entity, model_copy_deep, model_to_json)
 
 
 def safe_divide(a: float, b: float) -> float:
@@ -58,7 +60,7 @@ class Dataset(BaseModel):
         Path(path).parent.mkdir(exist_ok=True, parents=True)
         with open(path, "w") as f:
             for s in self.sents:
-                f.write(s.json() + "\n")
+                f.write(model_to_json(s) + "\n")
 
     @classmethod
     def load_fewrel(cls, path: str, path_properties: str = "data/wiki_properties.csv"):
@@ -116,7 +118,7 @@ class Dataset(BaseModel):
         for s in self.sents:
             triplets = [t for t in s.triplets if t.label in label_set]
             if triplets:
-                s = s.copy(deep=True)
+                s = model_copy_deep(s)
                 s.triplets = triplets
                 sents.append(s)
         return Dataset(sents=sents)
@@ -281,7 +283,6 @@ class Extractor(BaseModel):
             return
 
         data_train = Dataset.load(path_train)
-        data_train = Dataset.load(path_train)
         data_dev = Dataset.load(path_dev)
         path_train = self.write_data(data_train, "train")
         path_dev = self.write_data(data_dev, "dev")
@@ -293,7 +294,8 @@ class Extractor(BaseModel):
         texts = [s.text for s in data.sents]
         model = self.get_model()
         assert isinstance(model, NewRelationExtractor)
-        gen = model.load_generator(torch.device("cuda"))
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        gen = model.load_generator(device)
         encoder = model.get_encoder()
         constraint = LabelConstraint(labels=data.get_labels(), tokenizer=gen.tokenizer)
         sents = []
@@ -322,14 +324,15 @@ class Extractor(BaseModel):
         data = Dataset.load(path_in)
         model = self.get_model()
         assert isinstance(model, NewRelationExtractor)
-        gen = model.load_generator(torch.device("cuda"))
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        gen = model.load_generator(device)
         constraint = LabelConstraint(labels=data.get_labels(), tokenizer=gen.tokenizer)
         searcher = TripletSearchDecoder(
             gen=gen, encoder=model.get_encoder(), constraint=constraint
         )
 
         sents = [
-            Sentence(tokens=s.tokens, triplets=searcher.run(s.text))
+            Sentence(triplets=searcher.run(s.text))
             for s in tqdm(data.sents)
         ]
         Dataset(sents=sents).save(path_raw)
@@ -366,21 +369,131 @@ class Extractor(BaseModel):
         )
         return info
 
+    def predict_zerorc(
+        self,
+        path_in: str,
+        path_out: str,
+        dataset_name: str = "wiki",
+        use_label_constraint: bool = True,
+    ):
+        assert dataset_name in ["wiki", "fewrel"]
+        data = Dataset.load(path_in)
+        model = self.get_model()
+        assert isinstance(model, NewRelationExtractor)
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        gen = model.load_generator(device)
+        encoder = model.get_encoder()
+        labels = data.get_labels()
+        constraint = LabelConstraint(labels=labels, tokenizer=gen.tokenizer)
+        sents_out = []
+
+        for s in tqdm(data.sents, desc="Extractor.predict_zerorc"):
+            x = encoder.encode_x(s.text)
+            pred_triplets = []
+            for t in s.triplets:
+                if dataset_name == "wiki" and not t.zerorc_included:
+                    continue
+                head, _, tail = t.as_tuple()
+                prompt = encoder.encode_entity_prompt(head, tail)
+                outputs = model.gen_texts(
+                    [x],
+                    gen,
+                    num_beams=1,
+                    prompt=prompt,
+                    save_scores=use_label_constraint,
+                )
+                raw = outputs[0]
+                if " , Relation : " in raw:
+                    pred_label = raw.split(" , Relation : ", 1)[-1]
+                elif raw.startswith(prompt):
+                    pred_label = raw[len(prompt) :]
+                else:
+                    pred_label = raw
+                pred_label = pred_label.strip()
+                if pred_label.endswith(" ."):
+                    pred_label = pred_label[:-2]
+                elif pred_label.endswith("."):
+                    pred_label = pred_label[:-1]
+                pred_label = pred_label.strip()
+
+                pred_t = model_copy_deep(t)
+                pred_t.raw = raw
+                pred_t.label = pred_label
+                if use_label_constraint:
+                    assert gen.scores is not None
+                    pred_t = constraint.run(
+                        pred_t, gen.scores[0], from_first_token=True
+                    )
+                pred_triplets.append(pred_t)
+
+            if pred_triplets:
+                sents_out.append(Sentence(triplets=pred_triplets))
+
+        Dataset(sents=sents_out).save(path_out)
+
+    @staticmethod
+    def score_zerorc(
+        path_pred: str, path_gold: str, dataset_name: str = "wiki"
+    ) -> dict:
+        assert dataset_name in ["wiki", "fewrel"]
+        pred = Dataset.load(path_pred)
+        gold = Dataset.load(path_gold)
+
+        gold_triplets = [
+            t
+            for s in gold.sents
+            for t in s.triplets
+            if (dataset_name != "wiki" or t.zerorc_included)
+        ]
+        pred_triplets = [t for s in pred.sents for t in s.triplets]
+        assert len(pred_triplets) == len(gold_triplets), (
+            len(pred_triplets),
+            len(gold_triplets),
+        )
+
+        label_to_id = {}
+        for t in gold_triplets + pred_triplets:
+            if t.label not in label_to_id:
+                label_to_id[t.label] = len(label_to_id)
+
+        gold_idx = np.array([label_to_id[t.label] for t in gold_triplets])
+        pred_idx = np.array([label_to_id[t.label] for t in pred_triplets])
+        p, r, f1 = compute_macro_PRF(pred_idx, gold_idx)
+
+        return dict(
+            path_pred=path_pred,
+            path_gold=path_gold,
+            precision=p,
+            recall=r,
+            score=f1,
+            num_samples=len(gold_triplets),
+        )
+
 
 def main(
     path_train: str,
     path_dev: str,
     path_test: str,
     save_dir: str,
+    batch_size: Optional[int] = None,
+    grad_accumulation: Optional[int] = None,
 ):
     print(dict(main=locals()))
+    model_kwargs = {}
+    if batch_size is not None:
+        model_kwargs["batch_size"] = batch_size
+    if grad_accumulation is not None:
+        model_kwargs["grad_accumulation"] = grad_accumulation
+
     generator = Generator(
         load_dir="gpt2",
         save_dir=str(Path(save_dir) / "generator"),
+        model_kwargs=model_kwargs,
     )
     extractor = Extractor(
         load_dir="facebook/bart-base",
         save_dir=str(Path(save_dir) / "extractor"),
+        model_kwargs=model_kwargs,
     )
 
     generator.fit(path_train, path_dev)
@@ -393,6 +506,7 @@ def main(
     extractor_final = Extractor(
         load_dir=str(Path(save_dir) / "extractor" / "model"),
         save_dir=str(Path(save_dir) / "extractor_final"),
+        model_kwargs=model_kwargs,
     )
     extractor_final.fit(path_synthetic, path_dev)
 
@@ -472,6 +586,65 @@ def run_eval_many(path_model_pattern: str, data_dir: str, **kwargs):
         run_eval(path_model=str(path), path_test=str(path_test), **kwargs)
 
 
+def run_eval_zerorc(
+    path_model: str,
+    path_test: str,
+    dataset_name: str = "wiki",
+    use_label_constraint: bool = True,
+) -> dict:
+    model = Extractor(load_dir=str(Path(path_model) / "model"), save_dir=path_model)
+    path_out = str(Path(path_model) / f"pred_out_zerorc_{dataset_name}.jsonl")
+    model.predict_zerorc(
+        path_in=path_test,
+        path_out=path_out,
+        dataset_name=dataset_name,
+        use_label_constraint=use_label_constraint,
+    )
+    results = model.score_zerorc(
+        path_pred=path_out, path_gold=path_test, dataset_name=dataset_name
+    )
+    path_results = str(Path(path_model) / f"results_zerorc_{dataset_name}.json")
+    results.update(dataset_name=dataset_name, path_results=path_results)
+    print(json.dumps(results, indent=2))
+    with open(path_results, "w") as f:
+        json.dump(results, f, indent=2)
+    return results
+
+
+def run_eval_zerorc_many(
+    path_model_pattern: str,
+    data_dir: str,
+    dataset_name: str = "wiki",
+    use_label_constraint: bool = True,
+) -> dict:
+    records = []
+    for path in tqdm(sorted(Path().glob(path_model_pattern))):
+        name = path.parts[-2]  # e.g., unseen_10_seed_0
+        path_test = Path(data_dir) / name / "test.jsonl"
+        assert path_test.exists(), path_test
+        res = run_eval_zerorc(
+            path_model=str(path),
+            path_test=str(path_test),
+            dataset_name=dataset_name,
+            use_label_constraint=use_label_constraint,
+        )
+        records.append(res)
+
+    assert len(records) > 0, f"No models matched pattern: {path_model_pattern}"
+    avg_p = sum(r["precision"] for r in records) / len(records)
+    avg_r = sum(r["recall"] for r in records) / len(records)
+    avg_f = sum(r["score"] for r in records) / len(records)
+    summary = dict(
+        dataset=dataset_name,
+        num_folds=len(records),
+        avg_p=avg_p * 100,
+        avg_r=avg_r * 100,
+        avg_f=avg_f * 100,
+    )
+    print(json.dumps(summary, indent=2))
+    return summary
+
+
 """
 FewRel Dataset
 
@@ -491,6 +664,11 @@ python wrapper.py run_eval \
 --path_test outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/test.jsonl \
 --mode multi
 
+python wrapper.py run_eval_zerorc \
+--path_model outputs/wrapper/fewrel/unseen_10_seed_0/extractor_final \
+--path_test outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/test.jsonl \
+--dataset_name fewrel
+
 Wiki-ZSL Dataset
 
 python wrapper.py main \
@@ -508,6 +686,11 @@ python wrapper.py run_eval \
 --path_model outputs/wrapper/wiki/unseen_10_seed_0/extractor_final \
 --path_test outputs/data/splits/zero_rte/wiki/unseen_10_seed_0/test.jsonl \
 --mode multi
+
+python wrapper.py run_eval_zerorc \
+--path_model outputs/wrapper/wiki/unseen_10_seed_0/extractor_final \
+--path_test outputs/data/splits/zero_rte/wiki/unseen_10_seed_0/test.jsonl \
+--dataset_name wiki
 
 """
 

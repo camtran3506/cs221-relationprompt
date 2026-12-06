@@ -3,15 +3,20 @@ from typing import Dict, List, Optional, Tuple
 import torch
 from fire import Fire
 from torch import Tensor
-from transformers import PreTrainedModel, PreTrainedTokenizerFast
+from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
 from encoding import ExtractEncoder
-from utils import DynamicModel, RelationSentence, find_sublist_index
+from utils import (
+    DynamicModel,
+    RelationSentence,
+    find_sublist_index,
+    model_copy_deep,
+)
 
 
 class TextGenerator(DynamicModel):
     model: PreTrainedModel
-    tokenizer: PreTrainedTokenizerFast
+    tokenizer: PreTrainedTokenizerBase
     scores: Optional[List[Tensor]] = None
     max_length: int
 
@@ -43,6 +48,7 @@ class TextGenerator(DynamicModel):
         tok = self.tokenizer
         eos, bos = tok.eos_token_id, tok.bos_token_id
 
+        max_length = self.max_length
         if prompt is not None:
             prompt_ids = self.tokenizer(prompt, add_special_tokens=False).input_ids
         if prompt_ids is not None:
@@ -54,17 +60,22 @@ class TextGenerator(DynamicModel):
             decoder_input_ids = torch.tensor(multi_prompt_ids)
         if decoder_input_ids is not None:
             kwargs.update(decoder_input_ids=decoder_input_ids.to(self.model.device))
+            max_length = max(max_length, decoder_input_ids.shape[1] + 32)
 
-        outputs = self.model.generate(
-            **self.tokenize(texts),
+        gen_kwargs = dict(
             do_sample=do_sample,
-            top_k=top_k,
-            temperature=temperature,
             num_return_sequences=num_return,
             return_dict_in_generate=True,
             output_scores=save_scores,
-            max_length=self.max_length,
+            max_length=max_length,
             **kwargs,
+        )
+        if do_sample:
+            gen_kwargs.update(top_k=top_k, temperature=temperature)
+
+        outputs = self.model.generate(
+            **self.tokenize(texts),
+            **gen_kwargs,
         )
 
         self.scores = None
@@ -79,7 +90,9 @@ class TextGenerator(DynamicModel):
         )
 
         # Manually remove <bos><eos><pad> in case we have custom special tokens
-        special_tokens = [tok.eos_token, tok.bos_token, tok.pad_token]
+        special_tokens = [
+            t for t in [tok.eos_token, tok.bos_token, tok.pad_token] if t
+        ]
         for i, t in enumerate(texts):
             for token in special_tokens:
                 t = t.replace(token, "")
@@ -91,33 +104,95 @@ class LabelConstraint:
     def __init__(
         self,
         labels: List[str],
-        tokenizer: PreTrainedTokenizerFast,
+        tokenizer: PreTrainedTokenizerBase,
         prefix: str = " Relation :",
     ):
         self.prefix: List[int] = tokenizer(prefix, add_special_tokens=False).input_ids
-        self.label_map: Dict[int, str] = {
-            tokenizer(" " + x, add_special_tokens=False).input_ids[0]: x for x in labels
+        self.labels: List[str] = list(labels)
+        self.label_token_ids: Dict[str, List[int]] = {
+            x: tokenizer(" " + x, add_special_tokens=False).input_ids for x in labels
         }
+        self.label_map: Dict[int, str] = {}
+        self.first_token_to_labels: Dict[int, List[str]] = {}
+        for x in labels:
+            first_id = self.label_token_ids[x][0]
+            self.label_map[first_id] = x
+            self.first_token_to_labels.setdefault(first_id, []).append(x)
+
+        if len(self.label_map) != len(labels):
+            collisions = {
+                k: v for k, v in self.first_token_to_labels.items() if len(v) > 1
+            }
+            print(
+                f"[Warning] First-token collision in LabelConstraint: "
+                f"{len(self.label_map)} unique first tokens for {len(labels)} labels: {collisions}"
+            )
         self.tokenizer = tokenizer
 
-    def run(self, triplet: RelationSentence, scores: Tensor) -> RelationSentence:
-        triplet = triplet.copy(deep=True)
+    def run(
+        self,
+        triplet: RelationSentence,
+        scores: Tensor,
+        from_first_token: bool = False,
+    ) -> RelationSentence:
+        triplet = model_copy_deep(triplet)
         assert scores.ndim == 2
-        token_ids = scores.argmax(dim=-1).int().tolist()
-        i = find_sublist_index(token_ids, self.prefix)
-        if i == -1:
-            return triplet
 
-        position = i + len(self.prefix)
-        best = ""
+        if from_first_token:
+            position = 0
+        else:
+            token_ids = scores.argmax(dim=-1).int().tolist()
+            i = find_sublist_index(token_ids, self.prefix)
+            if i == -1:
+                return triplet
+            position = i + len(self.prefix)
+            if position >= scores.shape[0]:
+                return triplet
+
+        best_token_id = None
         best_score = -1e9
-        for j, label in self.label_map.items():
+        for j in self.first_token_to_labels.keys():
             score = scores[position, j].item()
             if score > best_score:
-                best = label
+                best_token_id = j
                 best_score = score
 
-        if triplet.label in self.label_map.values():
+        assert best_token_id is not None
+        candidates = self.first_token_to_labels[best_token_id]
+        if len(candidates) == 1:
+            best = candidates[0]
+        elif triplet.label in candidates:
+            best = triplet.label
+        else:
+            gen_ids = scores[position:].argmax(dim=-1).int().tolist()
+            if gen_ids and gen_ids[0] == best_token_id:
+                best = candidates[0]
+                best_seq_score = -1e9
+                for cand in candidates:
+                    cand_ids = self.label_token_ids[cand]
+                    step_scores = []
+                    for offset, tok_id in enumerate(cand_ids):
+                        step_pos = position + offset
+                        if step_pos >= scores.shape[0]:
+                            break
+                        step_scores.append(scores[step_pos, tok_id].item())
+                        if gen_ids[offset] != tok_id:
+                            break
+                    seq_score = (
+                        sum(step_scores) / len(step_scores) if step_scores else -1e9
+                    )
+                    if seq_score > best_seq_score:
+                        best = cand
+                        best_seq_score = seq_score
+                best_score = best_seq_score
+            else:
+                best = candidates[0]
+
+        if (
+            not from_first_token
+            and len(self.label_map) == len(self.labels)
+            and triplet.label in self.label_map.values()
+        ):
             assert best == triplet.label
 
         assert len(best) > 0

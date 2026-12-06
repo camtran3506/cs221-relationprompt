@@ -19,6 +19,7 @@ Adapted from: https://github.com/huggingface/transformers/blob/v4.7.0/examples/p
 """
 # You can also adapt this script on your own sequence to sequence task. Pointers for this are left as comments.
 
+import inspect
 import json
 import logging
 import os
@@ -377,13 +378,14 @@ def main(
     # Distributed training:
     # The .from_pretrained methods guarantee that only one local process can concurrently
     # download model & vocab.
+    auth_kwargs = {"use_auth_token": True} if model_args.use_auth_token else {}
     config = AutoConfig.from_pretrained(
         model_args.config_name
         if model_args.config_name
         else model_args.model_name_or_path,
         cache_dir=model_args.cache_dir,
         revision=model_args.model_revision,
-        use_auth_token=True if model_args.use_auth_token else None,
+        **auth_kwargs,
     )
 
     tokenizer_kwargs = data_args.tokenizer_kwargs or {}
@@ -395,7 +397,7 @@ def main(
         cache_dir=model_args.cache_dir,
         use_fast=model_args.use_fast_tokenizer,
         revision=model_args.model_revision,
-        use_auth_token=True if model_args.use_auth_token else None,
+        **auth_kwargs,
         **tokenizer_kwargs,
     )
     print(dict(tokenizer=tokenizer))
@@ -406,7 +408,7 @@ def main(
         config=config,
         cache_dir=model_args.cache_dir,
         revision=model_args.model_revision,
-        use_auth_token=True if model_args.use_auth_token else None,
+        **auth_kwargs,
     )
 
     model.resize_token_embeddings(len(tokenizer))
@@ -479,10 +481,18 @@ def main(
         )
 
         # Setup the tokenizer for targets
-        with tokenizer.as_target_tokenizer():
+        if "text_target" in inspect.signature(tokenizer.__call__).parameters:
             labels = tokenizer(
-                targets, max_length=max_target_length, padding=padding, truncation=True
+                text_target=targets,
+                max_length=max_target_length,
+                padding=padding,
+                truncation=True,
             )
+        else:
+            with tokenizer.as_target_tokenizer():
+                labels = tokenizer(
+                    targets, max_length=max_target_length, padding=padding, truncation=True
+                )
 
         # If we are padding here, replace all tokenizer.pad_token_id in the labels by -100 when we want to ignore
         # padding in the loss.
@@ -553,13 +563,19 @@ def main(
     )
 
     # Initialize our Trainer
+    trainer_params = inspect.signature(Seq2SeqTrainer.__init__).parameters
+    tok_arg = (
+        {"processing_class": tokenizer}
+        if "processing_class" in trainer_params
+        else {"tokenizer": tokenizer}
+    )
     trainer = Seq2SeqTrainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset if training_args.do_train else None,
         eval_dataset=eval_dataset if training_args.do_eval else None,
-        tokenizer=tokenizer,
         data_collator=data_collator,
+        **tok_arg,
     )
 
     # Training

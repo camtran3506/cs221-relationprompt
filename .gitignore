@@ -1,1 +1,31 @@
+# IDE & OS
 /.idea/
+.vscode/
+.DS_Store
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+.venv*/
+venv/
+env/
+
+# Datasets, checkpoints & archives (keep outputs/logs/ and 30 ZeroRC result JSONs)
+outputs/*
+!outputs/logs/
+!outputs/wrapper/
+outputs/wrapper/*
+!outputs/wrapper/fewrel/
+!outputs/wrapper/wiki/
+outputs/wrapper/*/*
+!outputs/wrapper/*/unseen_*/
+outputs/wrapper/*/*/*
+!outputs/wrapper/*/*/extractor_final/
+outputs/wrapper/*/*/extractor_final/*
+!outputs/wrapper/*/*/extractor_final/results_zerorc_*.json
+*.zip
+*.tar
+*.tar.gz
+/*.log
