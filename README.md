@@ -135,72 +135,32 @@ for m, cls in [('gpt2', AutoModelForCausalLM), ('facebook/bart-base', AutoModelF
 > - Nếu dùng GPU có 12–16 GB VRAM, thêm `--batch_size 32 --grad_accumulation 4` vào lệnh `main` / `main_many` để giữ effective batch size = `128`.
 > - Nếu đặt `HF_HOME` trên ổ mạng/NAS, hãy đặt `HF_DATASETS_CACHE=/tmp/hf_datasets_cache_$USER` để tránh bị treo khóa file (`flock`) của `datasets`.
 
-### 6.1. Huấn luyện (Training)
+### 6.1. Chạy thử nhanh 1 fold (trực tiếp, không `nohup`)
 
-Chạy 1 fold bất kỳ:
-```bash
-CUDA_VISIBLE_DEVICES=0 python wrapper.py main \
-  --path_train outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/train.jsonl \
-  --path_dev outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/dev.jsonl \
-  --path_test outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/test.jsonl \
-  --save_dir outputs/wrapper/fewrel/unseen_10_seed_0
-```
+Phù hợp để kiểm tra nhanh pipeline hoạt động trên 1 fold (ví dụ `fewrel/unseen_10_seed_0`; đổi `fewrel` thành `wiki` nếu chạy trên Wiki-ZSL):
 
-Chạy toàn bộ 30 folds (`FewRel` và `Wiki-ZSL`, $m \in \{5, 10, 15\}$, 5 seeds `0..4`):
 ```bash
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES=0
 export HF_DATASETS_CACHE=/tmp/hf_datasets_cache_$USER
 
-for m in 5 10 15; do
-  python wrapper.py main_many \
-    --data_dir_pattern "outputs/data/splits/zero_rte/fewrel/unseen_${m}_seed_*" \
-    --save_dir outputs/wrapper/fewrel
-done
+# 1. Huấn luyện Generator + Extractor + Extractor_final
+python wrapper.py main \
+  --path_train outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/train.jsonl \
+  --path_dev outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/dev.jsonl \
+  --path_test outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/test.jsonl \
+  --save_dir outputs/wrapper/fewrel/unseen_10_seed_0
 
-for m in 5 10 15; do
-  python wrapper.py main_many \
-    --data_dir_pattern "outputs/data/splits/zero_rte/wiki/unseen_${m}_seed_*" \
-    --save_dir outputs/wrapper/wiki
-done
-```
-
-### 6.2. Đánh giá ZeroRC (Evaluation)
-
-Đánh giá 1 fold:
-```bash
-# FewRel
-CUDA_VISIBLE_DEVICES=0 python wrapper.py run_eval_zerorc \
+# 2. Đánh giá ZeroRC
+python wrapper.py run_eval_zerorc \
   --path_model outputs/wrapper/fewrel/unseen_10_seed_0/extractor_final \
   --path_test outputs/data/splits/zero_rte/fewrel/unseen_10_seed_0/test.jsonl \
   --dataset_name fewrel
-
-# Wiki-ZSL
-CUDA_VISIBLE_DEVICES=0 python wrapper.py run_eval_zerorc \
-  --path_model outputs/wrapper/wiki/unseen_10_seed_0/extractor_final \
-  --path_test outputs/data/splits/zero_rte/wiki/unseen_10_seed_0/test.jsonl \
-  --dataset_name wiki
 ```
 
-Đánh giá toàn bộ các folds và tính trung bình 5 seeds:
-```bash
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
-export CUDA_VISIBLE_DEVICES=0
+### 6.2. Tái lập toàn bộ 30 folds & xuất 3 file log (`nohup`)
 
-for m in 5 10 15; do
-  python wrapper.py run_eval_zerorc_many \
-    --path_model_pattern "outputs/wrapper/fewrel/unseen_${m}_seed_*/extractor_final" \
-    --data_dir outputs/data/splits/zero_rte/fewrel \
-    --dataset_name fewrel
-
-  python wrapper.py run_eval_zerorc_many \
-    --path_model_pattern "outputs/wrapper/wiki/unseen_${m}_seed_*/extractor_final" \
-    --data_dir outputs/data/splits/zero_rte/wiki \
-    --dataset_name wiki
-done
-```
-
-### 6.3. Chạy ngầm toàn bộ bằng `nohup` (tách riêng log train và eval)
+*(Nếu muốn chạy trực tiếp hoặc trong `tmux`/`screen`, bạn chỉ cần bỏ lớp bọc `nohup bash -c '...' > ... 2>&1 &` và chạy các lệnh bên trong).*
 
 **Bước A — Huấn luyện toàn bộ 30 folds (`outputs/logs/reproduce_zerorc.log`):**
 ```bash
@@ -227,7 +187,7 @@ done
 ```
 
 **Bước B — Đánh giá ZeroRC (`outputs/logs/eval_zerorc_fewrel.log` & `outputs/logs/eval_zerorc_wiki.log`):**
-Chạy sau khi bước train hoàn tất (hoặc chạy song song hai tập trên 2 GPU trống khác nhau):
+Chạy sau khi Bước A hoàn tất (hoặc chạy song song hai tập trên 2 GPU trống khác nhau):
 
 ```bash
 # Đánh giá ZeroRC trên FewRel
