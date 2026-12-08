@@ -2,7 +2,7 @@
 
 ## 1. Giới thiệu về Repository
 
-Repository này được phát triển và tùy chỉnh từ mã nguồn gốc [`declare-lab/RelationPrompt`](https://github.com/declare-lab/RelationPrompt) (*ACL Findings 2022*) nhằm tái lập hoàn chỉnh bài toán **Zero-Shot Relation Classification (ZeroRC)** trên hai bộ dữ liệu **Wiki-ZSL** và **FewRel** với các mức số lượng nhãn unseen $m \in \{5, 10, 15\}$ (trung bình qua 5 seeds `0..4`, đánh giá theo **Macro Precision / Macro Recall / Macro F1** — tương ứng **Table 4** của bài báo RelationPrompt và **Table 3** của bài báo G-NSR).
+Repository này được phát triển và tùy chỉnh từ mã nguồn gốc [`declare-lab/RelationPrompt`](https://github.com/declare-lab/RelationPrompt) (*ACL Findings 2022*) nhằm tái lập hoàn chỉnh bài toán **Zero-Shot Relation Classification (ZeroRC)** trên hai bộ dữ liệu **Wiki-ZSL** và **FewRel** với các mức số lượng nhãn unseen $m \in \{5, 10, 15\}$ (trung bình qua 5 seeds `0..4`, đánh giá theo **Macro F1** để đối chiếu với **Table 3** của bài báo **G-NSR**).
 
 **Các điểm đã bổ sung & chỉnh sửa chính so với repo gốc:**
 - **Bổ sung đầy đủ pipeline inference & evaluation cho ZeroRC** (do repo gốc chỉ có code ZeroRTE): thêm `predict_zerorc()`, `score_zerorc()`, `run_eval_zerorc()`, `run_eval_zerorc_many()` trong `wrapper.py`, cùng chế độ `from_first_token=True` và xử lý va chạm token đầu trong `LabelConstraint` (`generation.py`).
@@ -23,25 +23,25 @@ Toàn bộ kết quả tái lập trong repository này được thực nghiệm
 
 ---
 
-## 3. Kết quả thực nghiệm so với bài báo gốc
+## 3. Kết quả thực nghiệm so với bài báo G-NSR (Table 3)
 
-Bảng đối chiếu điểm **Macro P / Macro R / Macro F1 (%)** trung bình qua 5 seeds (`0..4`) giữa **bài báo gốc** (Table 4 RelationPrompt / Table 3 G-NSR) và **kết quả tự chạy** trên repository này:
+Bài báo **G-NSR** (Table 3) chỉ báo cáo chỉ số **Macro F1 (%)**. Bảng dưới đây đối chiếu trực tiếp **Macro F1 (%)** trung bình qua 5 seeds (`0..4`) giữa số liệu trong **Table 3 của bài báo G-NSR** và **kết quả tự chạy** trên repository này:
 
-| Setting | Phiên bản | Wiki-ZSL P | Wiki-ZSL R | **Wiki-ZSL F1** | FewRel P | FewRel R | **FewRel F1** |
-| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **$m = 5$** | Paper gốc | 70.66 | 83.75 | **76.63** | 90.15 | 88.50 | **89.30** |
-| **$m = 5$** | Tự chạy | 85.30 | 85.71 | **85.50** | 91.59 | 91.02 | **91.30** |
-| **$m = 5$** | *Chênh lệch* | *+14.64* | *+1.96* | ***+8.87*** | *+1.44* | *+2.52* | ***+2.00*** |
-| **$m = 10$** | Paper gốc | 68.51 | 74.76 | **71.50** | 80.33 | 79.62 | **79.96** |
-| **$m = 10$** | Tự chạy | 71.85 | 71.75 | **71.79** | 81.21 | 80.50 | **80.85** |
-| **$m = 10$** | *Chênh lệch* | *+3.34* | *-3.01* | ***+0.29*** | *+0.88* | *+0.88* | ***+0.89*** |
-| **$m = 15$** | Paper gốc | 63.69 | 67.93 | **65.74** | 74.33 | 72.51 | **73.40** |
-| **$m = 15$** | Tự chạy | 64.56 | 66.55 | **65.53** | 72.31 | 71.53 | **71.91** |
-| **$m = 15$** | *Chênh lệch* | *+0.87* | *-1.38* | ***-0.21*** | *-2.02* | *-0.98* | ***-1.49*** |
-| **Trung bình** | Paper gốc | — | — | **71.29** | — | — | **80.89** |
-| **Trung bình** | Tự chạy | — | — | **74.27** | — | — | **81.35** |
+| Setting | Phiên bản | Wiki-ZSL (Macro F1) | FewRel (Macro F1) |
+| :---: | :--- | :---: | :---: |
+| **$m = 5$** | Paper G-NSR | 76.63 | 89.30 |
+| **$m = 5$** | Tự chạy | **85.50** | **91.30** |
+| **$m = 5$** | *Chênh lệch* | *+8.87* | *+2.00* |
+| **$m = 10$** | Paper G-NSR | 71.50 | 79.96 |
+| **$m = 10$** | Tự chạy | **71.79** | **80.85** |
+| **$m = 10$** | *Chênh lệch* | *+0.29* | *+0.89* |
+| **$m = 15$** | Paper G-NSR | 65.74 | 73.40 |
+| **$m = 15$** | Tự chạy | **65.53** | **71.91** |
+| **$m = 15$** | *Chênh lệch* | *-0.21* | *-1.49* |
+| **Trung bình** | Paper G-NSR | 71.29 | 80.89 |
+| **Trung bình** | Tự chạy | **74.27** | **81.35** |
 
-- **Trung bình chung cả 6 settings ($m \in \{5, 10, 15\}$ trên 2 datasets):** Paper gốc = **76.09**, Tự chạy = **77.81** (chênh lệch **+1.72**).
+- **Trung bình chung cả 6 settings ($m \in \{5, 10, 15\}$ trên 2 datasets):** Paper G-NSR = **76.09**, Tự chạy = **77.81** (chênh lệch **+1.72**).
 
 ---
 
@@ -113,7 +113,9 @@ unzip zero_rte_data.zip
 
 Dữ liệu giải nén sẽ nằm tại `outputs/data/splits/zero_rte/{fewrel,wiki}/unseen_{5,10,15}_seed_{0..4}/{train,dev,test}.jsonl`.
 
-Hai base model `gpt2` và `facebook/bart-base` sẽ tự động được tải từ HuggingFace Hub khi chạy. Nếu muốn tải trước vào cache:
+Hai base model `gpt2` (dùng làm `Generator` để sinh dữ liệu synthetic) và `facebook/bart-base` (dùng làm `Extractor` để trích xuất/phân loại quan hệ) sẽ được thư viện `transformers` **tự động tải từ HuggingFace Hub ở lần đầu chạy bước huấn luyện (Mục 6.1 hoặc Bước A ở Mục 6.3)** — cụ thể khi `wrapper.py main` / `wrapper.py main_many` gọi `Generator(load_dir="gpt2").fit(...)` và `Extractor(load_dir="facebook/bart-base").fit(...)`.
+
+Nếu muốn tải sẵn 2 base model này vào cache trước khi huấn luyện (ví dụ để kiểm tra kết nối mạng trước hoặc chạy offline với `HF_HUB_OFFLINE=1`), chạy lệnh sau:
 
 ```bash
 python -c "
@@ -122,15 +124,6 @@ for m, cls in [('gpt2', AutoModelForCausalLM), ('facebook/bart-base', AutoModelF
     AutoTokenizer.from_pretrained(m)
     cls.from_pretrained(m)
 "
-```
-
-*(Tùy chọn)* Có thể tải 2 pretrained checkpoint của tác giả cho `unseen_10_seed_0` để test nhanh bước đánh giá ZeroRC mà không cần train:
-
-```bash
-wget https://github.com/declare-lab/RelationPrompt/releases/download/v1.0.0/model_fewrel_unseen_10_seed_0.tar
-wget https://github.com/declare-lab/RelationPrompt/releases/download/v1.0.0/model_wiki_unseen_10_seed_0.tar
-tar -xf model_fewrel_unseen_10_seed_0.tar
-tar -xf model_wiki_unseen_10_seed_0.tar
 ```
 
 ---
