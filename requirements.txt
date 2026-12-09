@@ -1,6 +1,6 @@
-# Install PyTorch first with the CUDA version matching your NVIDIA driver, e.g.:
+# Supports CUDA >= 11.8. Install PyTorch first matching your driver's CUDA Version in `nvidia-smi`
+# (use cuXXX <= CUDA Version, e.g. cu118, cu121, cu124, cu128):
 #   pip install torch --index-url https://download.pytorch.org/whl/cu124
-# (or cu128 for CUDA 12.8 drivers; avoid default PyPI torch if it pulls cu13 on CUDA 12 drivers)
 
 transformers>=4.36.0,<5.0.0
 datasets>=2.14.0,<4.0.0

@@ -2,15 +2,15 @@
 
 ## 1. Giới thiệu về Repository
 
-Repository này được phát triển và tùy chỉnh từ mã nguồn gốc [`declare-lab/RelationPrompt`](https://github.com/declare-lab/RelationPrompt) (*ACL Findings 2022*) nhằm tái lập hoàn chỉnh bài toán **Zero-Shot Relation Classification (ZeroRC)** trên hai bộ dữ liệu **Wiki-ZSL** và **FewRel** với các mức số lượng nhãn unseen $m \in \{5, 10, 15\}$ (trung bình qua 5 seeds `0..4`, đánh giá theo **Macro F1** để đối chiếu với **Table 3** của bài báo **G-NSR**).
+Repository này được tùy chỉnh từ mã nguồn gốc [`declare-lab/RelationPrompt`](https://github.com/declare-lab/RelationPrompt) (*ACL Findings 2022*) nhằm tái lập bài toán **Zero-Shot Relation Classification (ZeroRC)** trên hai bộ dữ liệu **Wiki-ZSL** và **FewRel** với các mức số lượng nhãn unseen $m \in \{5, 10, 15\}$ (trung bình qua 5 seeds `0..4`, đánh giá theo **Macro F1**).
 
 **Các điểm đã bổ sung & chỉnh sửa chính so với repo gốc:**
-- **Bổ sung đầy đủ pipeline inference & evaluation cho ZeroRC** (do repo gốc chỉ có code ZeroRTE): thêm `predict_zerorc()`, `score_zerorc()`, `run_eval_zerorc()`, `run_eval_zerorc_many()` trong `wrapper.py`, cùng chế độ `from_first_token=True` và xử lý va chạm token đầu trong `LabelConstraint` (`generation.py`).
-- **Tương thích môi trường hiện đại:** cập nhật code hỗ trợ Python 3.10–3.12, PyTorch 2.x (CUDA 12), `transformers` 4.36–4.57 (khắc phục lỗi `clean_up_tokenization_spaces` & `max_new_tokens` khi GPT-2 sinh dữ liệu synthetic trong `modeling.py`), và Pydantic v1/v2 (`utils.py`).
+- **Bổ sung đầy đủ pipeline inference & evaluation cho ZeroRC** (do repo gốc chỉ có code ZeroRTE)
+- **Tương thích môi trường hiện đại:** cập nhật code hỗ trợ Python 3.10–3.12, PyTorch 2.x (CUDA 12), `transformers` 4.36–4.57.
 
 ---
 
-## 2. Phần cứng & Môi trường thực nghiệm
+## 2. Phần cứng thực nghiệm
 
 Toàn bộ kết quả tái lập trong repository này được thực nghiệm trên cấu hình:
 
@@ -19,46 +19,33 @@ Toàn bộ kết quả tái lập trong repository này được thực nghiệm
 | **GPU** | NVIDIA GeForce RTX 4090 (24 GB VRAM) — Driver `555.42.06` |
 | **CPU** | Intel(R) Core(TM) i7-7700K @ 4.20GHz (8 threads) |
 | **RAM** | 24 GB |
-| **Môi trường phần mềm** | Python `3.12.2`, PyTorch `2.11.0+cu128`, Transformers `4.57.6`, Datasets `3.6.0` |
 
 ---
 
-## 3. Kết quả thực nghiệm so với bài báo G-NSR (Table 3)
+## 3. Kết quả thực nghiệm
 
-Bài báo **G-NSR** (Table 3) chỉ báo cáo chỉ số **Macro F1 (%)**. Bảng dưới đây đối chiếu trực tiếp **Macro F1 (%)** trung bình qua 5 seeds (`0..4`) giữa số liệu trong **Table 3 của bài báo G-NSR** và **kết quả tự chạy** trên repository này:
+Bảng dưới đây ghi nhận kết quả **Macro F1 (%)** tự chạy (trung bình qua 5 seeds `0..4`) và mức chênh lệch so với paper:
 
-| Setting | Phiên bản | Wiki-ZSL (Macro F1) | FewRel (Macro F1) |
+| Setting | Chỉ số | Wiki-ZSL (Macro F1) | FewRel (Macro F1) |
 | :---: | :--- | :---: | :---: |
-| **$m = 5$** | Paper G-NSR | 76.63 | 89.30 |
 | **$m = 5$** | Tự chạy | **85.50** | **91.30** |
-| **$m = 5$** | *Chênh lệch* | *+8.87* | *+2.00* |
-| **$m = 10$** | Paper G-NSR | 71.50 | 79.96 |
+| **$m = 5$** | *Chênh lệch so với paper* | *+8.87* | *+2.00* |
 | **$m = 10$** | Tự chạy | **71.79** | **80.85** |
-| **$m = 10$** | *Chênh lệch* | *+0.29* | *+0.89* |
-| **$m = 15$** | Paper G-NSR | 65.74 | 73.40 |
+| **$m = 10$** | *Chênh lệch so với paper* | *+0.29* | *+0.89* |
 | **$m = 15$** | Tự chạy | **65.53** | **71.91** |
-| **$m = 15$** | *Chênh lệch* | *-0.21* | *-1.49* |
-| **Trung bình** | Paper G-NSR | 71.29 | 80.89 |
-| **Trung bình** | Tự chạy | **74.27** | **81.35** |
+| **$m = 15$** | *Chênh lệch so với paper* | *-0.21* | *-1.49* |
 
-- **Trung bình chung cả 6 settings ($m \in \{5, 10, 15\}$ trên 2 datasets):** Paper G-NSR = **76.09**, Tự chạy = **77.81** (chênh lệch **+1.72**).
+- **Trung bình chung cả 6 settings:** Tự chạy = **77.81** (chênh lệch **+1.72** so với paper).
 
 ---
 
-## 4. Lưu trữ Logs & File kết quả đối chứng (Proof)
+## 4. Lưu trữ Logs & Kiểm chứng kết quả (Proof)
 
-Các file log và file JSON kết quả của toàn bộ 30 lần chạy (`2 datasets × 3 mức m × 5 seeds`) đã được lưu sẵn trực tiếp trong repository để làm đối chứng cho bảng thực nghiệm ở Mục 3:
+Toàn bộ log và file JSON kết quả của 30 lần chạy (`2 datasets × 3 mức m × 5 seeds`) được lưu trực tiếp trong repository để làm bằng chứng đối chiếu cho bảng thực nghiệm ở Mục 3:
+- `outputs/logs/`: Chứa các file log huấn luyện và đánh giá ZeroRC cho FewRel & Wiki-ZSL.
+- `outputs/wrapper/`: Chứa 30 file JSON kết quả từng fold (`results_zerorc_{fewrel,wiki}.json` gồm `precision`, `recall`, `score`, `num_samples`).
 
-- **Logs huấn luyện và đánh giá ZeroRC (`outputs/logs/`):**
-  - `outputs/logs/reproduce_zerorc.log` — Log quá trình huấn luyện đầy đủ cả 30 runs (FewRel & Wiki-ZSL).
-  - `outputs/logs/eval_zerorc_fewrel.log` — Log đánh giá ZeroRC và tổng hợp trung bình 5 seeds trên **FewRel** ($m = 5, 10, 15$).
-  - `outputs/logs/eval_zerorc_wiki.log` — Log đánh giá ZeroRC và tổng hợp trung bình 5 seeds trên **Wiki-ZSL** ($m = 5, 10, 15$).
-- **30 file kết quả chi tiết từng seed (`outputs/wrapper/`):**
-  - `outputs/wrapper/{fewrel,wiki}/unseen_{5,10,15}_seed_{0..4}/extractor_final/results_zerorc_{fewrel,wiki}.json` — Chứa `precision`, `recall`, `score` (Macro F1) và `num_samples` cho từng fold.
-
-*(Lưu ý: Trọng số mô hình và dữ liệu split gốc không push lên Git do giới hạn dung lượng GitHub; xem Mục 5 & 6 nếu muốn tải data và tự chạy lại từ đầu).*
-
-Bạn có thể chạy nhanh lệnh sau ngay sau khi `git clone` để kiểm chứng trực tiếp bảng kết quả trên từ 30 file JSON:
+Chạy lệnh sau ngay sau khi `git clone` để tự động tổng hợp và đối chiếu lại toàn bộ số liệu ở Mục 3 từ 30 file JSON trong `outputs/wrapper/`:
 
 ```bash
 python3 -c "
@@ -66,16 +53,12 @@ import glob, json
 all_f1 = []
 for ds in ['wiki', 'fewrel']:
     ds_f1 = []
-    for m in [5, 10, 15]:
-        files = sorted(glob.glob(f'outputs/wrapper/{ds}/unseen_{m}_seed_*/extractor_final/results_zerorc_{ds}.json'))
-        recs = [json.load(open(f)) for f in files]
-        p = sum(r['precision'] for r in recs) / len(recs) * 100
-        r = sum(r['recall'] for r in recs) / len(recs) * 100
-        f1 = sum(r['score'] for r in recs) / len(recs) * 100
-        ds_f1.append(f1)
-        all_f1.append(f1)
+    for m in (5, 10, 15):
+        recs = [json.load(open(f)) for f in sorted(glob.glob(f'outputs/wrapper/{ds}/unseen_{m}_seed_*/extractor_final/results_zerorc_{ds}.json'))]
+        p, r, f1 = [sum(x[k] for x in recs)/len(recs)*100 for k in ('precision','recall','score')]
+        ds_f1.append(f1); all_f1.append(f1)
         print(f'{ds:6s} m={m:2d} ({len(recs)}/5 folds): P={p:.2f}, R={r:.2f}, F1={f1:.2f}')
-    print(f'-> {ds.upper()} Avg F1: {sum(ds_f1)/len(ds_f1):.2f}\n')
+    print(f'-> {ds.upper()} Avg F1: {sum(ds_f1)/len(ds_f1):.2f}')
 print(f'Overall Avg F1 (6 settings): {sum(all_f1)/len(all_f1):.2f}')
 "
 ```
@@ -91,7 +74,8 @@ python3 -m venv .venv_rp
 source .venv_rp/bin/activate
 
 pip install --upgrade pip
-pip install torch --index-url https://download.pytorch.org/whl/cu124   # hoặc cu128 nếu dùng driver CUDA 12.8
+# Thay cu124 bằng phiên bản phù hợp với CUDA Version trong nvidia-smi (hỗ trợ CUDA >= 11.8)
+pip install torch --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
 ```
 
@@ -113,9 +97,7 @@ unzip zero_rte_data.zip
 
 Dữ liệu giải nén sẽ nằm tại `outputs/data/splits/zero_rte/{fewrel,wiki}/unseen_{5,10,15}_seed_{0..4}/{train,dev,test}.jsonl`.
 
-Hai base model `gpt2` (dùng làm `Generator` để sinh dữ liệu synthetic) và `facebook/bart-base` (dùng làm `Extractor` để trích xuất/phân loại quan hệ) sẽ được thư viện `transformers` **tự động tải từ HuggingFace Hub ở lần đầu chạy bước huấn luyện (Mục 6.1 hoặc Bước A ở Mục 6.3)** — cụ thể khi `wrapper.py main` / `wrapper.py main_many` gọi `Generator(load_dir="gpt2").fit(...)` và `Extractor(load_dir="facebook/bart-base").fit(...)`.
-
-Nếu muốn tải sẵn 2 base model này vào cache trước khi huấn luyện (ví dụ để kiểm tra kết nối mạng trước hoặc chạy offline với `HF_HUB_OFFLINE=1`), chạy lệnh sau:
+Hai base model `gpt2` và `facebook/bart-base` sẽ được thư viện `transformers` **tự động tải từ HuggingFace Hub ở lần đầu chạy bước huấn luyện (Mục 6.1 hoặc Bước A ở Mục 6.2)**. Nếu muốn tải sẵn 2 base model này vào cache trước khi huấn luyện (ví dụ để kiểm tra kết nối mạng trước hoặc chạy offline với `HF_HUB_OFFLINE=1`), chạy lệnh sau:
 
 ```bash
 python -c "
@@ -131,11 +113,9 @@ for m, cls in [('gpt2', AutoModelForCausalLM), ('facebook/bart-base', AutoModelF
 ## 6. Hướng dẫn chạy tái lập ZeroRC
 
 > **Lưu ý quan trọng khi chạy:**
-> - Luôn ghim đúng **1 GPU** (`CUDA_VISIBLE_DEVICES=<id>`) để giữ nguyên effective batch size = `64 × 2 = 128` như trong bài báo (tránh `DataParallel` trên nhiều GPU làm thay đổi batch size).
 > - Nếu dùng GPU có 12–16 GB VRAM, thêm `--batch_size 32 --grad_accumulation 4` vào lệnh `main` / `main_many` để giữ effective batch size = `128`.
-> - Nếu đặt `HF_HOME` trên ổ mạng/NAS, hãy đặt `HF_DATASETS_CACHE=/tmp/hf_datasets_cache_$USER` để tránh bị treo khóa file (`flock`) của `datasets`.
 
-### 6.1. Chạy thử nhanh 1 fold (trực tiếp, không `nohup`)
+### 6.1. Chạy 1 fold
 
 Phù hợp để kiểm tra nhanh pipeline hoạt động trên 1 fold (ví dụ `fewrel/unseen_10_seed_0`; đổi `fewrel` thành `wiki` nếu chạy trên Wiki-ZSL):
 
@@ -158,7 +138,7 @@ python wrapper.py run_eval_zerorc \
   --dataset_name fewrel
 ```
 
-### 6.2. Tái lập toàn bộ 30 folds & xuất 3 file log (`nohup`)
+### 6.2. Tái lập toàn bộ 30 folds & xuất 3 file log
 
 *(Nếu muốn chạy trực tiếp hoặc trong `tmux`/`screen`, bạn chỉ cần bỏ lớp bọc `nohup bash -c '...' > ... 2>&1 &` và chạy các lệnh bên trong).*
 
@@ -187,7 +167,7 @@ done
 ```
 
 **Bước B — Đánh giá ZeroRC (`outputs/logs/eval_zerorc_fewrel.log` & `outputs/logs/eval_zerorc_wiki.log`):**
-Chạy sau khi Bước A hoàn tất (hoặc chạy song song hai tập trên 2 GPU trống khác nhau):
+Chạy sau khi Bước A hoàn tất:
 
 ```bash
 # Đánh giá ZeroRC trên FewRel
